@@ -1,0 +1,152 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidProvider(provider) {
+      return provider in ['Google Gemini', 'OpenAI', 'Groq', 'Claude'];
+    }
+
+    function isValidFormat(format) {
+      return format in ['9:16', '16:9'];
+    }
+
+    function isValidApiKey(data, userId) {
+      return data.keys().hasAll(['userId', 'name', 'provider', 'apiKey', 'isActive', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'name', 'provider', 'apiKey', 'isActive', 'createdAt', 'updatedAt'])
+        && data.userId is string
+        && data.userId == userId
+        && isValidId(data.userId)
+        && data.name is string
+        && data.name.size() >= 1 && data.name.size() <= 80
+        && data.provider is string
+        && isValidProvider(data.provider)
+        && data.apiKey is string
+        && data.apiKey.size() >= 4 && data.apiKey.size() <= 512
+        && data.isActive is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTelegramSettings(data, userId) {
+      return data.keys().hasAll(['userId', 'serverUrl', 'botToken', 'chatId', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'serverUrl', 'botToken', 'chatId', 'updatedAt'])
+        && data.userId is string
+        && data.userId == userId
+        && isValidId(data.userId)
+        && data.serverUrl is string
+        && data.serverUrl.size() >= 1 && data.serverUrl.size() <= 512
+        && data.botToken is string
+        && data.botToken.size() <= 512
+        && data.chatId is string
+        && data.chatId.size() <= 128
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClip(data, userId) {
+      return data.keys().hasAll([
+        'userId', 'title', 'youtubeUrl', 'viralScore', 'timestamp',
+        'caption', 'thumbnailUrl', 'downloadUrl', 'telegramMessageUrl',
+        'telegramSaved', 'format', 'createdAt'
+      ])
+        && data.keys().hasOnly([
+        'userId', 'title', 'youtubeUrl', 'viralScore', 'timestamp',
+        'caption', 'thumbnailUrl', 'downloadUrl', 'telegramMessageUrl',
+        'telegramSaved', 'format', 'createdAt'
+      ])
+        && data.userId is string
+        && data.userId == userId
+        && isValidId(data.userId)
+        && data.title is string
+        && data.title.size() >= 1 && data.title.size() <= 160
+        && data.youtubeUrl is string
+        && data.youtubeUrl.size() >= 1 && data.youtubeUrl.size() <= 512
+        && data.viralScore is number
+        && data.viralScore >= 0 && data.viralScore <= 100
+        && data.timestamp is string
+        && data.timestamp.size() >= 1 && data.timestamp.size() <= 64
+        && data.caption is string
+        && data.caption.size() >= 1 && data.caption.size() <= 500
+        && data.thumbnailUrl is string
+        && data.thumbnailUrl.size() >= 1 && data.thumbnailUrl.size() <= 1024
+        && data.downloadUrl is string
+        && data.downloadUrl.size() <= 1024
+        && data.telegramMessageUrl is string
+        && data.telegramMessageUrl.size() <= 1024
+        && data.telegramSaved is bool
+        && data.format is string
+        && isValidFormat(data.format)
+        && data.createdAt is timestamp;
+    }
+
+    match /users/{userId}/apiKeys/{keyId} {
+      allow get: if isValidId(userId) && isValidId(keyId) && isOwner(userId) && (resource == null || existing().userId == request.auth.uid);
+      allow list: if isValidId(userId) && isOwner(userId) && existing().userId == request.auth.uid;
+      allow create: if isValidId(userId) && isValidId(keyId) && isOwner(userId)
+        && isValidApiKey(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isValidId(keyId) && isOwner(userId)
+        && isValidApiKey(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['isActive', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'provider', 'apiKey', 'isActive', 'updatedAt'])
+        );
+      allow delete: if isValidId(userId) && isValidId(keyId) && isOwner(userId) && existing().userId == request.auth.uid;
+    }
+
+    match /users/{userId}/settings/{settingId} {
+      allow get: if isValidId(userId) && settingId == 'telegram' && isOwner(userId) && (resource == null || existing().userId == request.auth.uid);
+      allow list: if isValidId(userId) && isOwner(userId) && existing().userId == request.auth.uid;
+      allow create: if isValidId(userId) && settingId == 'telegram' && isOwner(userId)
+        && isValidTelegramSettings(incoming(), userId)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && settingId == 'telegram' && isOwner(userId)
+        && isValidTelegramSettings(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['serverUrl', 'botToken', 'chatId', 'updatedAt']);
+      allow delete: if isValidId(userId) && isValidId(settingId) && isOwner(userId) && existing().userId == request.auth.uid;
+    }
+
+    match /users/{userId}/clips/{clipId} {
+      allow get: if isValidId(userId) && isValidId(clipId) && isOwner(userId) && (resource == null || existing().userId == request.auth.uid);
+      allow list: if isValidId(userId) && isOwner(userId) && existing().userId == request.auth.uid;
+      allow create: if isValidId(userId) && isValidId(clipId) && isOwner(userId)
+        && isValidClip(incoming(), userId)
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(userId) && isValidId(clipId) && isOwner(userId)
+        && isValidClip(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['telegramSaved', 'telegramMessageUrl']);
+      allow delete: if isValidId(userId) && isValidId(clipId) && isOwner(userId) && existing().userId == request.auth.uid;
+    }
+  }
+}

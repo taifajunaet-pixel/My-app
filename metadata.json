@@ -1,0 +1,6 @@
+{
+  "name": "Clips AI — AI Clipper Studio",
+  "description": "Bilingual Bengali & English YouTube-to-9:16 viral clip studio with multi-provider AI key vault, 4-step pipeline progress, and Telegram DB integration.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
